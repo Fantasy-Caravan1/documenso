@@ -5,7 +5,7 @@
 #
 # 和 docker/production/compose.yml 的区别：
 # - 多一个 mailpit：本实例唯一的 SMTP 服务器，只收不转发，发出的邮件都留在这台机器上。网页只开在 127.0.0.1:8025。
-# - documenso 另接外部网络 fantasy-apps（别名 documenso-staging），ERP 按 http://documenso-staging:3000 调它，
+# - documenso 在外部网络 fantasy-apps 上带别名 documenso-staging（生产的也接这张网，但不带别名），ERP 按 http://documenso-staging:3000 调它，
 #   它按容器名回调 ERP（那个主机名要写进 NEXT_PRIVATE_WEBHOOK_SSRF_BYPASS_HOSTS）。
 # - 签名证书在宿主机的 /opt/documenso-staging/cert.p12，和生产的证书分开。
 # environment 列表和生产的保持一致：compose 只把列出来的变量传进容器，漏一个，.env.staging 里写了也不生效。

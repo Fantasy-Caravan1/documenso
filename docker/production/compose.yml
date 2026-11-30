@@ -80,6 +80,13 @@ services:
       - 127.0.0.1:3010:${PORT:-3000}
     volumes:
       - /opt/documenso/cert.p12:/opt/documenso/cert.p12:ro
+    networks:
+      default:
+      fantasy-apps:
+
+networks:
+  fantasy-apps:
+    external: true
 
 volumes:
   database:

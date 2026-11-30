@@ -10,7 +10,7 @@ deployment/deploy.sh production
 - `deployment/deploy-remote.sh`：目标主机端，由 `deploy.sh` 经 ssh 管道送过去执行（`bash -s`）；目标是 `local` 时直接交给本机的 bash。目标主机上不留副本。不要手工运行。
 - `deployment/__tests__/`：两个脚本的测试，见文末。
 
-> **生产这套 Documenso 目前仍由生产和 staging 两边的 ERP 共用**（staging 的 ERP 还没有切到下面的 staging 实例）。发布时应用容器会重建，签字页面、ERP 发起签字、webhook 回调都会中断几十秒（启动时还要跑迁移，有新迁移时更久）。挑没人签字的时候发。
+> **生产这套 Documenso 只给生产 ERP 和 partner-eoi 用。** staging 的 ERP 已于 2026-11-30 14:03 UTC 切到开发服务器上自己的实例（compose 项目 `documenso-staging`，见下面的“staging 实例”）。发布时应用容器会重建，签字页面、ERP 发起签字、webhook 回调都会中断几十秒（启动时还要跑迁移，有新迁移时更久）。挑没人签字的时候发。
 
 **staging 实例**在开发服务器上，见“staging 实例（开发服务器）”一节。它是手工用 `docker compose` 起停的，`deploy.sh` 只认 `production`。
 
@@ -21,6 +21,7 @@ deployment/deploy.sh production
 - **开发服务器**：所有发布都从这里发起，在 checkout `/workspace/Documenso-dev/documenso`（分支 `fantasy-production-overlay`）里运行 `deployment/deploy.sh production`。构建是原生 x86，不经模拟。
 - **生产服务器**：从开发服务器用 ssh 别名 `prod`（用户 `ubuntu`）登录。Documenso 跑在这里。运行目录 `/srv/documenso/`，里面是 `compose.yml`、`.env.production` 和 `restore/` 文件夹。**它不是 git checkout**，脚本也不需要它是：主机上只要有 compose 文件和 env 文件（以及 compose 挂载的证书）。
 - 容器名 `documenso-production-documenso-1`、网络 `documenso-production_default` 不能变：ERP 以外部网络方式接在这个网络上，并按容器名调用。
+- 应用容器另接外部网络 `fantasy-apps`（不加别名），club 和 `vehicle-query-workers` 经它按容器名直连；生产 ERP 和 partner-eoi 走 `documenso-production_default`，不靠这张网。这一条原先是手工 `docker network connect` 接的，重建容器就会掉；现在 `docker/production/compose.yml` 已声明它（external，网络要先存在），下一次部署生产 Documenso 时生效，前提是服务器上的 `/srv/documenso/compose.yml` 已换成这一版（`deploy.sh` 不替换它）。compose 接网时还会把服务名 `documenso` 登记在 `fantasy-apps` 上。
 - 原先跑 Documenso 的旧服务器和它的 `/opt/apps/…` 路径已在退役，脚本的默认值不再指向它们。
 
 脚本里各项默认值就是这个布局：`REMOTE_DIR=/srv/documenso`，compose 文件是其中的 `compose.yml`，备份在 `/srv/documenso/backups`。
@@ -97,7 +98,7 @@ checkout 只是构建用的，和运行目录（`REMOTE_DIR`，默认 `/srv/docu
 
 ERP 和 Documenso 在同一台主机上，按容器名走 Docker 网络 `documenso-production_default`。
 
-staging 的 ERP 在开发服务器上，不和 Documenso 同主机，经内网访问这套 Documenso；那边的 nginx 监听、防火墙和 webhook 回调地址属于主机配置，不在本仓库里，也不在本流程里。
+staging 的 ERP 不用这套 Documenso：2026-11-30 起它用开发服务器上自己的实例，见“staging 实例（开发服务器）”一节。
 
 ### 2. 镜像仓库（在公司发布时需要）
 
