@@ -10,9 +10,9 @@ deployment/deploy.sh production
 - `deployment/deploy-remote.sh`：目标主机端，由 `deploy.sh` 经 ssh 管道送过去执行（`bash -s`）；目标是 `local` 时直接交给本机的 bash。目标主机上不留副本。不要手工运行。
 - `deployment/__tests__/`：两个脚本的测试，见文末。
 
-> **这套 Documenso 由生产和 staging 两边的 ERP 共用。** 发布时应用容器会重建，签字页面、ERP 发起签字、webhook 回调都会中断几十秒（启动时还要跑迁移，有新迁移时更久）。挑没人签字的时候发。
+> **生产这套 Documenso 目前仍由生产和 staging 两边的 ERP 共用**（staging 的 ERP 还没有切到下面的 staging 实例）。发布时应用容器会重建，签字页面、ERP 发起签字、webhook 回调都会中断几十秒（启动时还要跑迁移，有新迁移时更久）。挑没人签字的时候发。
 
-**没有 staging 环境的 Documenso。** 只有生产这一套，`deploy.sh` 也只认 `production`。
+**staging 实例**在开发服务器上，见“staging 实例（开发服务器）”一节。它是手工用 `docker compose` 起停的，`deploy.sh` 只认 `production`。
 
 这个仓库是公开的：脚本和本文不写服务器地址、仓库账号、任何密钥。这些都放在本机的 `~/.config/fantasy-documenso/` 里，见下。
 
@@ -24,6 +24,29 @@ deployment/deploy.sh production
 - 原先跑 Documenso 的旧服务器和它的 `/opt/apps/…` 路径已在退役，脚本的默认值不再指向它们。
 
 脚本里各项默认值就是这个布局：`REMOTE_DIR=/srv/documenso`，compose 文件是其中的 `compose.yml`，备份在 `/srv/documenso/backups`。
+
+## staging 实例（开发服务器）
+
+2026-11-30 起开发服务器上有一套单独的 Documenso，给 staging 的 ERP 用，和生产的那套不共用库、密钥、签名证书和邮件。
+
+- **跑什么**：compose 项目 `documenso-staging`（`docker/staging/compose.yml`），三个容器：`database`（postgres:15，命名卷）、`mailpit`（邮件收集器）、`documenso`（和生产同一个镜像 `documenso-fantasy:2.14.0-email-template`，从生产服务器 `docker save` 过来，不在这里构建）。
+- **端口**：应用 `127.0.0.1:3010`，由开发服务器的 nginx 站点 `documenso-staging` 对外；Mailpit 网页 `127.0.0.1:8025`；数据库和 SMTP 都不映射到宿主机。
+- **网络**：`documenso` 同时接在外部网络 `fantasy-apps` 上，别名 `documenso-staging`。staging ERP（容器 `vehicle-query-app-staging`）按 `http://documenso-staging:3000` 调它；它按 `http://vehicle-query-app-staging:<端口>/…` 回调 ERP。注意 compose 也会把服务名 `documenso` 登记在 `fantasy-apps` 上。
+- **文件**：运行目录 `/srv/documenso-staging/`（`ubuntu`），里面是 `compose.yml`（本仓库 `docker/staging/compose.yml` 的拷贝）和 `.env.staging`（0600，手工维护，模板是 `docker/staging/.env.example`）。签名证书 `/opt/documenso-staging/cert.p12`（0400，1001:1001），用 `DOCUMENSO_CERT_PATH=/opt/documenso-staging/cert.p12 scripts/generate-documenso-cert.sh` 生成，口令写在 `.env.staging` 的 `NEXT_PRIVATE_SIGNING_PASSPHRASE`。
+- **起停**（在 `/srv/documenso-staging` 里）：
+
+  ```bash
+  docker compose -p documenso-staging -f compose.yml --env-file .env.staging up -d          # 起 / 改了 env 后重建
+  docker compose -p documenso-staging -f compose.yml --env-file .env.staging up -d --force-recreate documenso   # 只重建应用
+  docker compose -p documenso-staging -f compose.yml --env-file .env.staging stop           # 停，数据留着
+  docker compose -p documenso-staging -f compose.yml --env-file .env.staging logs -f documenso
+  ```
+
+  不要 `down -v`：会删掉库和收到的邮件。健康检查：`curl -s http://127.0.0.1:3010/api/health`、`/api/certificate-status`。
+- **邮件**：唯一的 SMTP 是项目里的 Mailpit（`mailpit:1025`，不认证、不加密），它没有配置任何转发，所有邮件留在这台机器上。看邮件：VS Code 远程窗口把 8025 端口转发出来，或 `ssh -L 8025:127.0.0.1:8025 fantasy-dev`（本机 ssh 别名），再开 `http://localhost:8025`。不要给它配 `MP_SMTP_RELAY_*`，也不要把 Documenso 改成别的发信方式，否则 staging 的邮件会真的发给客户。
+- **webhook 回调**：Documenso 拒绝回调解析到内网地址的主机，除非主机名逐个列在 `NEXT_PRIVATE_WEBHOOK_SSRF_BYPASS_HOSTS` 里（按 URL 的 hostname 精确匹配）。staging 列的是 `vehicle-query-app-staging`；webhook URL 换主机名时，这里要同时改，再重建应用容器。
+- **注册**：建实例时注册是开着的，给第一个账号用；建好后在 `.env.staging` 设 `NEXT_PUBLIC_DISABLE_SIGNUP=true` 并重建应用容器。
+- **发布**：`deployment/deploy.sh` 只支持 `production`。staging 换镜像目前手工做：把新镜像放进开发服务器的 docker，改 `compose.yml` 的 tag，再 `up -d`。
 
 ## 一次性准备（本机）
 
